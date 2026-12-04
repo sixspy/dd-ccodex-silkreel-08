@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from backend import (
+    board_grade_flow,
     bobbin_flow,
     cocoon_flow,
     cohesion_flow,
@@ -9,6 +10,7 @@ from backend import (
     denier_seal_flow,
     denier_stub,
     bath_stub,
+    ply_plan_flow,
     ship_flow,
     skein_flow,
     store,
@@ -22,11 +24,14 @@ def pipeline_health(conn) -> list[dict]:
     curves = denier_seal_flow.list_curves(conn)
     checks = cohesion_flow.list_checks(conn)
     lots = skein_flow.list_lots(conn)
+    boards = board_grade_flow.list_boards(conn)
+    formal_plans = ply_plan_flow.list_formal(conn)
     locked_batches = sum(1 for b in batches if b["locked"])
     open_cook = sum(1 for s in sessions if not s["closed"])
     sealed_curves = sum(1 for c in curves if c["sealed"])
     formal_ok = sum(1 for ch in checks if ch["is_formal"] and ch["qualified"])
     in_stock = sum(1 for lot in lots if lot["status"] == "在库")
+    graded_boards = sum(1 for b in boards if board_grade_flow.is_graded(b))
     steps = process_steps()
     counters = [
         locked_batches,
@@ -36,6 +41,8 @@ def pipeline_health(conn) -> list[dict]:
         formal_ok,
         in_stock,
         len(ship_flow.list_manifests(conn)),
+        graded_boards,
+        len(formal_plans),
     ]
     out = []
     for step, count in zip(steps, counters):
@@ -54,6 +61,8 @@ def dashboard(conn) -> dict:
         "cohesion": cohesion_flow.check_board(conn),
         "skein": skein_flow.lot_board(conn),
         "ship": ship_flow.ship_board(conn),
+        "board": board_grade_flow.board_board(conn),
+        "ply": ply_plan_flow.ply_board(conn),
         "pipeline": pipeline_health(conn),
         "stubs": {
             "denier_meter": denier_stub.read(conn),

@@ -97,6 +97,50 @@
     return table;
   }
 
+  // silkreel-08：支持单元格返回 DOM 节点的表格（操作按钮/徽标）。
+  function renderNodeTable(columns, rows) {
+    const table = el("table", { className: "data" });
+    const thead = el("thead");
+    const hr = el("tr");
+    columns.forEach((c) => hr.appendChild(el("th", { text: c.label })));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tbody = el("tbody");
+    rows.forEach((row) => {
+      const tr = el("tr");
+      columns.forEach((c) => {
+        const td = el("td");
+        const val = typeof c.render === "function" ? c.render(row) : row[c.key];
+        if (val == null) {
+          td.appendChild(document.createTextNode(""));
+        } else if (typeof val === "string" || typeof val === "number") {
+          td.textContent = String(val);
+        } else {
+          td.appendChild(val);
+        }
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    return table;
+  }
+
+  // 徽标颜色一律由服务端 tone 驱动；block=未判级阻断红，绝不刷成可入假绿。
+  const TONE_BADGE_CLASS = {
+    block: "badge tone-block",
+    warn: "badge tone-warn",
+    ok: "badge tone-ok",
+  };
+  function toneBadge(tone, text) {
+    const key = tone === "block" ? "block" : tone === "warn" ? "warn" : "ok";
+    return el("span", { className: TONE_BADGE_CLASS[key], text: text });
+  }
+
+  function emptyRow(text) {
+    return el("div", { className: "table-empty", text: text });
+  }
+
   function paintUserBar() {
     const bar = document.getElementById("userbar");
     if (!bar) return;
@@ -183,6 +227,8 @@
           ["落丝筒管", data.bobbin.count],
           ["正式合格检", data.cohesion.formal_ok],
           ["在库丝绞", data.skein.in_stock],
+          ["已判黑板", data.board ? data.board.graded : 0],
+          ["正式并丝", data.ply ? data.ply.counts.formal : 0],
         ];
         items.forEach(([label, num]) => {
           kpi.appendChild(
@@ -192,6 +238,26 @@
             ])
           );
         });
+      }
+      const f08 = document.getElementById("f08-guard");
+      if (f08 && data.ply) {
+        f08.innerHTML = "";
+        const blocked = data.ply.counts.ungraded || 0;
+        f08.appendChild(
+          el("div", { className: "guard-banner " + (data.ply.all_clear ? "ok" : "block") }, [
+            el("strong", {
+              text: data.ply.all_clear
+                ? "silkreel-08：黑板判级齐套，正式并丝闸口就绪。"
+                : "silkreel-08 拦截：" + blocked + " 块黑板条干未判级（含辛班），只许影子并丝匣待排；总览绿灯不得代排并丝。",
+            }),
+            el("div", { className: "muted", style: "margin-top:4px;", text: data.ply.guard }),
+            el("div", { style: "margin-top:8px;", }, [
+              el("a", { href: "/board.html", text: "去黑板页判级落章 →" }),
+              document.createTextNode("　"),
+              el("a", { href: "/ply.html", text: "去并丝页影子待排/升正 →" }),
+            ]),
+          ])
+        );
       }
       if (pipe) {
         pipe.innerHTML = "";
@@ -499,6 +565,340 @@
     reload();
   }
 
+  async function boardPage() {
+    if (!requireAuth()) return;
+    paintUserBar();
+    loadMetaStepbar();
+    const err = document.getElementById("page-err");
+    const list = document.getElementById("board-list");
+    const form = document.getElementById("board-form");
+    const gradeForm = document.getElementById("grade-form");
+
+    function boardTone(r) {
+      const graded = Number(r.graded) === 1 && r.grade && r.grade_token;
+      if (!graded) return "block";
+      return r.grade === "等外" ? "warn" : "ok";
+    }
+    function boardBadge(r) {
+      const graded = Number(r.graded) === 1 && r.grade && r.grade_token;
+      return toneBadge(boardTone(r), graded ? "已判级·" + r.grade + "·章已落" : "未判级·判级章未落");
+    }
+
+    async function sendToShadow(r) {
+      try {
+        await api("/api/ply-shadows", {
+          method: "POST",
+          body: {
+            board_id: r.id,
+            ply_spec: "2合1",
+            scheduled_slot: (r.shift || "") + "-并丝台",
+            note: "黑板页送影子匣",
+          },
+        });
+        flash(err, "黑板 " + r.board_code + " 已送入影子并丝匣·影子待排", "ok");
+      } catch (e) {
+        flash(err, e.message, "err");
+      }
+    }
+
+    async function reload() {
+      try {
+        const rows = await api("/api/board-grades");
+        if (list) {
+          list.innerHTML = "";
+          if (!rows.length) {
+            list.appendChild(emptyRow("暂无黑板条干记录；先登记辛班黑板（如 HB-辛-08）条干样。"));
+            return;
+          }
+          list.appendChild(
+            renderNodeTable(
+              [
+                { key: "board_code", label: "黑板号" },
+                { key: "shift", label: "班次" },
+                { key: "lane", label: "台列" },
+                { key: "evenness_cv", label: "条干CV%" },
+                {
+                  label: "细节/粗节/棉结",
+                  render: (r) => r.thin_places + " / " + r.thick_places + " / " + r.neps,
+                },
+                { label: "判级状态", render: (r) => boardBadge(r) },
+                {
+                  label: "操作",
+                  render: (r) =>
+                    el("button", {
+                      className: "btn ghost",
+                      type: "button",
+                      onClick: () => sendToShadow(r),
+                      text: "送影子并丝匣",
+                    }),
+                },
+              ],
+              rows
+            )
+          );
+        }
+      } catch (e) {
+        flash(err, e.message, "err");
+      }
+    }
+
+    if (form) {
+      form.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(form);
+        try {
+          await api("/api/board-grades", {
+            method: "POST",
+            body: {
+              board_code: fd.get("board_code"),
+              shift: fd.get("shift"),
+              lane: fd.get("lane") || "",
+              evenness_cv: parseFloat(fd.get("evenness_cv") || "0"),
+              thin_places: parseInt(fd.get("thin_places") || "0", 10),
+              thick_places: parseInt(fd.get("thick_places") || "0", 10),
+              neps: parseInt(fd.get("neps") || "0", 10),
+              board_blocks: parseInt(fd.get("board_blocks") || "10", 10),
+              note: fd.get("note") || "",
+            },
+          });
+          form.reset();
+          flash(err, "黑板条干已登记；当前为未判级，判级章落后方可升正并丝。", "ok");
+          reload();
+        } catch (e) {
+          flash(err, e.message, "err");
+        }
+      });
+    }
+
+    if (gradeForm) {
+      gradeForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(gradeForm);
+        const id = parseInt(fd.get("board_id"), 10);
+        try {
+          await api("/api/board-grades/" + id + "/grade", {
+            method: "POST",
+            body: { grade: fd.get("grade") },
+          });
+          flash(err, "判级章已落，可到并丝页将影子项确认升正。", "ok");
+          reload();
+        } catch (e) {
+          flash(err, e.message, "err");
+        }
+      });
+    }
+
+    reload();
+  }
+
+  async function plyPage() {
+    if (!requireAuth()) return;
+    paintUserBar();
+    loadMetaStepbar();
+    const err = document.getElementById("page-err");
+    const guard = document.getElementById("ply-guard");
+    const eligibility = document.getElementById("board-eligibility");
+    const shadowList = document.getElementById("shadow-list");
+    const formalList = document.getElementById("formal-list");
+    const lockState = document.getElementById("lock-state");
+    const shadowForm = document.getElementById("shadow-form");
+
+    async function promote(shadow) {
+      try {
+        await api("/api/ply-shadows/" + shadow.id + "/promote", { method: "POST", body: {} });
+        flash(err, "影子项 " + shadow.shadow_code + " 已经「判级并丝锁」原子升正正式并丝栏。", "ok");
+        reload();
+      } catch (e) {
+        // 未判级升正会被服务端齐套闸拒绝（400），原文展示，页面不伪造可入。
+        flash(err, e.message, "err");
+        reload();
+      }
+    }
+
+    async function reload() {
+      try {
+        const data = await api("/api/ply/board");
+
+        if (guard) {
+          guard.innerHTML = "";
+          const blocked = data.counts.ungraded || 0;
+          guard.appendChild(
+            el("div", { className: "guard-banner " + (data.all_clear ? "ok" : "block") }, [
+              el("strong", {
+                text: data.all_clear
+                  ? "判级齐套：当前黑板均已落判级章，影子项可确认升正。"
+                  : "拦截：" + blocked + " 块黑板未判级（辛班 HB-辛-08 类）——只许影子待排，不得刷成可入假绿、不得借总览绿灯代排。",
+              }),
+              el("div", { className: "muted", style: "margin-top:4px;", text: data.guard }),
+            ])
+          );
+        }
+
+        if (eligibility) {
+          eligibility.innerHTML = "";
+          if (!data.board_view.length) {
+            eligibility.appendChild(emptyRow("暂无黑板记录。"));
+          } else {
+            eligibility.appendChild(
+              renderNodeTable(
+                [
+                  { key: "board_code", label: "黑板号" },
+                  { key: "shift", label: "班次" },
+                  { key: "evenness_cv", label: "条干CV%" },
+                  { label: "判级状态", render: (r) => toneBadge(r.tone, r.badge) },
+                  {
+                    label: "正式可入判定",
+                    render: (r) =>
+                      r.can_formal_ply
+                        ? toneBadge("ok", "可入·判级章落")
+                        : toneBadge("block", "不可入·未判级"),
+                  },
+                  {
+                    label: "影子状态",
+                    render: (r) =>
+                      r.shadow_status
+                        ? el("span", {
+                            className: "badge " + (r.shadow_status === "已升正" ? "tone-ok" : "tone-warn"),
+                            text: r.shadow_status,
+                          })
+                        : el("span", { className: "muted", text: "未送匣" }),
+                  },
+                ],
+                data.board_view
+              )
+            );
+          }
+        }
+
+        if (shadowList) {
+          shadowList.innerHTML = "";
+          if (!data.shadows.length) {
+            shadowList.appendChild(emptyRow("影子并丝匣为空：未判级并丝意图应先在此待排。"));
+          } else {
+            shadowList.appendChild(
+              renderNodeTable(
+                [
+                  { key: "shadow_code", label: "影子号" },
+                  { key: "board_code", label: "黑板" },
+                  { key: "ply_spec", label: "规格" },
+                  { key: "scheduled_slot", label: "台位" },
+                  {
+                    label: "暂存口径",
+                    render: (r) =>
+                      el("span", {
+                        className: "badge " + (Number(r.board_graded) === 1 ? "tone-ok" : "tone-block"),
+                        text: r.reason,
+                      }),
+                  },
+                  {
+                    label: "状态",
+                    render: (r) =>
+                      el("span", {
+                        className:
+                          "badge " + (r.status === "已升正" ? "tone-ok" : r.status === "影子待排" ? "tone-warn" : ""),
+                        text: r.status,
+                      }),
+                  },
+                  {
+                    label: "操作",
+                    render: (r) =>
+                      r.status === "影子待排"
+                        ? el("button", { className: "btn", type: "button", onClick: () => promote(r), text: "确认升正" })
+                        : el("span", { className: "muted", text: "已升正 #" + (r.formal_plan_id || "") }),
+                  },
+                ],
+                data.shadows
+              )
+            );
+          }
+        }
+
+        if (formalList) {
+          formalList.innerHTML = "";
+          if (!data.formal.length) {
+            formalList.appendChild(emptyRow("正式并丝栏为空：判级齐套后经锁原子升正才会增行。"));
+          } else {
+            formalList.appendChild(
+              renderNodeTable(
+                [
+                  { key: "plan_code", label: "正式计划号" },
+                  { key: "board_code", label: "黑板" },
+                  { key: "grade_snapshot", label: "等级快照" },
+                  { key: "ply_spec", label: "规格" },
+                  { key: "scheduled_slot", label: "台位" },
+                  {
+                    label: "落库闸口",
+                    render: (r) =>
+                      r.violation
+                        ? el("span", { className: "badge incident", text: "事故·未判级误入" })
+                        : toneBadge("ok", "齐套闸通过"),
+                  },
+                ],
+                data.formal
+              )
+            );
+          }
+        }
+
+        if (lockState) {
+          lockState.innerHTML = "";
+          try {
+            const mx = await api("/api/mutex");
+            const holders = (mx.holders || []).filter((h) => h.lock_name === data.lock_name);
+            const traces = (mx.traces || [])
+              .filter((t) => t.lock_name === data.lock_name)
+              .slice(0, 8);
+            if (!holders.length) {
+              lockState.appendChild(el("div", { text: "锁「" + data.lock_name + "」当前无持锁人（临界区瞬时持有、用完即释）。" }));
+            }
+            holders.forEach((h) => {
+              lockState.appendChild(
+                el("div", { style: "margin:4px 0;" }, [
+                  el("span", { className: "badge lock", text: "持锁：" + h.holder + " · gen=" + h.generation }),
+                ])
+              );
+            });
+            if (traces.length) {
+              const line = el("div", { style: "margin-top:6px;" });
+              line.appendChild(el("strong", { text: "近期争用痕迹：" }));
+              line.appendChild(document.createTextNode(traces.map((t) => t.actor + "·" + t.outcome).join(" ｜ ")));
+              lockState.appendChild(line);
+            }
+          } catch (e) {
+            lockState.textContent = "锁状态读取失败：" + e.message;
+          }
+        }
+      } catch (e) {
+        flash(err, e.message, "err");
+      }
+    }
+
+    if (shadowForm) {
+      shadowForm.addEventListener("submit", async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(shadowForm);
+        try {
+          await api("/api/ply-shadows", {
+            method: "POST",
+            body: {
+              board_id: parseInt(fd.get("board_id"), 10),
+              ply_spec: fd.get("ply_spec"),
+              scheduled_slot: fd.get("scheduled_slot") || "",
+              note: fd.get("note") || "",
+            },
+          });
+          shadowForm.reset();
+          flash(err, "已送入影子并丝匣·影子待排；正式栏零改。", "ok");
+          reload();
+        } catch (e) {
+          flash(err, e.message, "err");
+        }
+      });
+    }
+
+    reload();
+  }
+
   function markNav() {
     const path = window.location.pathname.split("/").pop() || "";
     document.querySelectorAll(".hnav a").forEach((a) => {
@@ -514,6 +914,8 @@
   else if (page === "cocoon") cocoonPage();
   else if (page === "cook") cookPage();
   else if (page === "denier") denierPage();
+  else if (page === "board") boardPage();
+  else if (page === "ply") plyPage();
   else if (page === "skein") skeinPage();
   else if (page === "stubs") stubsPage();
 })();

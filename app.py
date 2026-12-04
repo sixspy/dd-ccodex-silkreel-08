@@ -1,6 +1,7 @@
 """silkreel · 缫丝煮茧纤度封存与丝绞发运台。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -10,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from backend import (
     bath_stub,
+    board_grade_flow,
     bobbin_flow,
     cocoon_flow,
     cohesion_flow,
@@ -18,6 +20,7 @@ from backend import (
     denier_stub,
     identity,
     mutex,
+    ply_plan_flow,
     policy,
     reports,
     ship_flow,
@@ -42,6 +45,23 @@ def db():
         bath_stub.ensure(_CONN)
         _CONN.commit()
     return _CONN
+
+
+@contextmanager
+def request_conn():
+    """silkreel-08 判级/并丝链路使用每请求独立 SQLite 连接。
+
+    全应用原有写口共用 db() 单连接（check_same_thread=False），在并发双请求下
+    两个线程会共享同一连接的事务状态：一方的 commit 可能提前提交另一方未完成
+    的事务。f08 链路（黑板判级 → 影子并丝 → 「判级并丝锁」原子升正）对并发
+    边界要求可断言，故每个请求开独立连接指向同一库文件，事务与锁裁决按真实
+    多连接争用进行；请求结束即关闭（异常时 close 自动回滚未提交事务）。
+    """
+    conn = store.open_db()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 @app.on_event("startup")
@@ -100,6 +120,9 @@ def api_meta():
         "denier_targets": silk_rules.DENIER_TARGETS,
         "process_steps": silk_rules.process_steps(),
         "sort_hints": silk_rules.batch_sort_hints(),
+        "board_shifts": list(silk_rules.BOARD_SHIFTS),
+        "board_grades": list(silk_rules.BOARD_GRADES),
+        "board_ply_lock": mutex.BOARD_PLY_LOCK_NAME,
     }
 
 
@@ -478,6 +501,142 @@ def api_ship(body: ShipBody, authorization: str | None = Header(default=None)):
         )
     except Exception as e:
         raise map_err(e) from e
+
+
+# ---------- sr_f08 · 黑板条干判级 → 并丝计划（择乙：影子暂存 + 原子升正） ----------
+class BoardGradeBody(BaseModel):
+    board_code: str
+    shift: str = "辛班"
+    lane: str = ""
+    evenness_cv: float = 0.0
+    thin_places: int = 0
+    thick_places: int = 0
+    neps: int = 0
+    board_blocks: int = 10
+    note: str = ""
+
+
+class BoardVerdictBody(BaseModel):
+    grade: str
+
+
+class PlyShadowBody(BaseModel):
+    board_id: int
+    ply_spec: str = "2合1"
+    scheduled_slot: str = ""
+    shadow_code: str | None = None
+    note: str = ""
+
+
+class PlyPromoteBody(BaseModel):
+    plan_code: str | None = None
+
+
+@app.get("/api/board-grades")
+def api_board_grades(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    with request_conn() as conn:
+        return board_grade_flow.list_boards(conn)
+
+
+@app.post("/api/board-grades")
+def api_record_board(body: BoardGradeBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        with request_conn() as conn:
+            return board_grade_flow.record_board(
+                conn,
+                board_code=body.board_code,
+                shift=body.shift,
+                lane=body.lane,
+                evenness_cv=body.evenness_cv,
+                thin_places=body.thin_places,
+                thick_places=body.thick_places,
+                neps=body.neps,
+                board_blocks=body.board_blocks,
+                note=body.note,
+                actor=user["login_name"],
+            )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/board-grades/{board_id}")
+def api_board_grade(board_id: int, authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    with request_conn() as conn:
+        row = board_grade_flow.get_board(conn, board_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="黑板条干记录不存在")
+    return row
+
+
+@app.post("/api/board-grades/{board_id}/grade")
+def api_grade_board(
+    board_id: int, body: BoardVerdictBody, authorization: str | None = Header(default=None)
+):
+    user = actor_from(authorization, write=True)
+    try:
+        with request_conn() as conn:
+            return board_grade_flow.grade_board(conn, board_id, body.grade, user["login_name"])
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/ply-shadows")
+def api_ply_shadows(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    with request_conn() as conn:
+        return ply_plan_flow.list_shadows(conn)
+
+
+@app.post("/api/ply-shadows")
+def api_stage_ply_shadow(body: PlyShadowBody, authorization: str | None = Header(default=None)):
+    user = actor_from(authorization, write=True)
+    try:
+        with request_conn() as conn:
+            return ply_plan_flow.stage_shadow(
+                conn,
+                board_id=body.board_id,
+                ply_spec=body.ply_spec,
+                scheduled_slot=body.scheduled_slot,
+                actor=user["login_name"],
+                shadow_code=body.shadow_code,
+                note=body.note,
+            )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.post("/api/ply-shadows/{shadow_id}/promote")
+def api_ply_promote(
+    shadow_id: int, body: PlyPromoteBody, authorization: str | None = Header(default=None)
+):
+    user = actor_from(authorization, write=True)
+    try:
+        with request_conn() as conn:
+            return ply_plan_flow.promote_shadow(
+                conn,
+                shadow_id=shadow_id,
+                actor=user["login_name"],
+                plan_code=body.plan_code,
+            )
+    except Exception as e:
+        raise map_err(e) from e
+
+
+@app.get("/api/ply-plans")
+def api_ply_plans(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    with request_conn() as conn:
+        return ply_plan_flow.list_formal(conn)
+
+
+@app.get("/api/ply/board")
+def api_ply_board(authorization: str | None = Header(default=None)):
+    actor_from(authorization)
+    with request_conn() as conn:
+        return ply_plan_flow.ply_board(conn)
 
 
 # ---------- stubs ----------

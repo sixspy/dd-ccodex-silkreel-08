@@ -209,6 +209,65 @@ CREATE TABLE IF NOT EXISTS stub_cook_bath (
   last_temp_c REAL,
   updated_at TEXT
 );
+
+-- silkreel-08：黑板条干判级（判级章）。graded=1 且 grade/grade_token 非空才算判级齐套。
+CREATE TABLE IF NOT EXISTS board_grades (
+  id INTEGER PRIMARY KEY,
+  board_code TEXT NOT NULL UNIQUE,
+  shift TEXT NOT NULL DEFAULT '辛班',
+  lane TEXT NOT NULL DEFAULT '',
+  evenness_cv REAL NOT NULL DEFAULT 0,
+  thin_places INTEGER NOT NULL DEFAULT 0,
+  thick_places INTEGER NOT NULL DEFAULT 0,
+  neps INTEGER NOT NULL DEFAULT 0,
+  board_blocks INTEGER NOT NULL DEFAULT 10,
+  grade TEXT NOT NULL DEFAULT '',
+  graded INTEGER NOT NULL DEFAULT 0,
+  grade_token TEXT NOT NULL DEFAULT '',
+  graded_at TEXT NOT NULL DEFAULT '',
+  grader TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+-- silkreel-08：正式并丝栏。只有“判级齐套闸 + 原子升正”这一个写口可增行，
+-- 未判级不得写入；grade_snapshot/grade_token 为空即旧直写事故行（违规标记）。
+CREATE TABLE IF NOT EXISTS ply_plans (
+  id INTEGER PRIMARY KEY,
+  plan_code TEXT NOT NULL UNIQUE,
+  board_id INTEGER NOT NULL REFERENCES board_grades(id),
+  board_code TEXT NOT NULL,
+  shift TEXT NOT NULL DEFAULT '',
+  ply_spec TEXT NOT NULL DEFAULT '2合1',
+  scheduled_slot TEXT NOT NULL DEFAULT '',
+  grade_snapshot TEXT NOT NULL DEFAULT '',
+  grade_token TEXT NOT NULL DEFAULT '',
+  source_shadow_id INTEGER,
+  status TEXT NOT NULL DEFAULT '已排',
+  operator TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  promoted_at TEXT NOT NULL DEFAULT ''
+);
+
+-- silkreel-08：影子并丝匣（乙路径暂存）。未判级并丝意图只许在此“影子待排”，
+-- 升正前对正式并丝栏零改；确认后在「判级并丝锁」临界区内原子升正。
+CREATE TABLE IF NOT EXISTS ply_shadow_box (
+  id INTEGER PRIMARY KEY,
+  shadow_code TEXT NOT NULL UNIQUE,
+  board_id INTEGER NOT NULL REFERENCES board_grades(id),
+  board_code TEXT NOT NULL,
+  shift TEXT NOT NULL DEFAULT '',
+  ply_spec TEXT NOT NULL DEFAULT '2合1',
+  scheduled_slot TEXT NOT NULL DEFAULT '',
+  board_graded INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '未判级·影子待排',
+  status TEXT NOT NULL DEFAULT '影子待排',
+  note TEXT NOT NULL DEFAULT '',
+  formal_plan_id INTEGER,
+  operator TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  promoted_at TEXT NOT NULL DEFAULT ''
+);
 """
 
 

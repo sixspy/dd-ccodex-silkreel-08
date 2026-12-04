@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>并丝计划 · 缫丝煮茧台</title>
+  <link rel="stylesheet" href="/assets/app.css" />
+</head>
+<body data-page="ply">
+  <div class="shell">
+    <div class="topbar">
+      <div class="brand">并丝计划<em>影子待排 · 章落升正</em></div>
+      <div><span id="userbar" class="muted"></span><button id="logout-btn" class="btn ghost" type="button">退出</button></div>
+    </div>
+    <nav class="hnav">
+      <a href="/index.html">总览</a>
+      <a href="/cocoon.html">茧批分拣</a>
+      <a href="/cook.html">煮茧场次</a>
+      <a href="/denier.html">纤度封存</a>
+      <a href="/board.html">黑板条干</a>
+      <a href="/ply.html">并丝计划</a>
+      <a href="/skein.html">丝绞发运</a>
+      <a href="/stubs.html">外设空桩</a>
+    </nav>
+    <div id="stepbar" class="stepbar"></div>
+    <div id="page-err"></div>
+
+    <div id="ply-guard"></div>
+
+    <div class="card">
+      <h2>黑板可入判定（服务端口径，禁止刷假绿）</h2>
+      <p class="muted">
+        徽标与颜色由 <code>/api/ply/board</code> 的 <code>tone</code>/<code>badge</code> 决定：
+        <span class="badge tone-block">未判级·章未落＝阻断</span>
+        <span class="badge tone-warn">等外</span>
+        <span class="badge tone-ok">已判级·章已落</span>
+      </p>
+      <div id="board-eligibility"></div>
+    </div>
+
+    <div class="ply-columns">
+      <div class="card">
+        <h2>影子并丝匣 · 待排</h2>
+        <p class="muted">未判级并丝只许在此影子待排；升正前正式并丝栏零改。</p>
+        <form id="shadow-form" class="inline">
+          <label>黑板 ID</label><input name="board_id" type="number" required />
+          <label>并丝规格</label>
+          <select name="ply_spec">
+            <option value="2合1" selected>2合1</option>
+            <option value="3合1">3合1</option>
+            <option value="4合1">4合1</option>
+          </select>
+          <label>计划台位/班次</label><input name="scheduled_slot" value="辛班-并丝台1" />
+          <label>备注</label><input name="note" />
+          <button class="btn" type="submit">送入影子匣</button>
+        </form>
+        <div id="shadow-list" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h2>正式并丝栏 · 已升正</h2>
+        <p class="muted">仅判级齐套后经 <code>判级并丝锁</code> 原子升正写入；无判级章凭证的旧行标事故。</p>
+        <div id="formal-list"></div>
+        <h3 style="margin-top:16px;">判级并丝锁状态</h3>
+        <div id="lock-state" class="muted">加载中…</div>
+      </div>
+    </div>
+  </div>
+  <script src="/assets/app.js"></script>
+</body>
+</html>

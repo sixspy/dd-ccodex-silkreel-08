@@ -1,0 +1,38 @@
+{
+  "code": "silkreel-08",
+  "scenario": "未判级却入并丝计划",
+  "title": "缫丝质检室当班日志·辛班黑板条干未判级却入并丝计划",
+  "shift": "辛班",
+  "lock_name": "判级并丝锁",
+  "main_chain": "黑板条干未判级禁入并丝计划",
+  "path_choice": "乙",
+  "path_note": "择乙：影子并丝匣暂存，正式并丝栏升正前零改，判级齐套后经「判级并丝锁」原子升正；不与甲直写闸两路并用。",
+  "board": {
+    "board_code": "HB-辛-08",
+    "shift": "辛班",
+    "lane": "辛列黑板台",
+    "evenness_cv": 18.6,
+    "thin_places": 12,
+    "thick_places": 7,
+    "neps": 23,
+    "board_blocks": 10,
+    "grade": "",
+    "graded": 0,
+    "grade_token": "",
+    "graded_at": "",
+    "grader": "",
+    "note": "辛班黑板条干样已上板看样，判级章未落；条干数据在，等级结论空。"
+  },
+  "illegal_formal_plan": {
+    "plan_code": "PL-辛-08",
+    "board_code": "HB-辛-08",
+    "shift": "辛班",
+    "ply_spec": "2合1",
+    "scheduled_slot": "辛班-并丝台1",
+    "grade_snapshot": "",
+    "grade_token": "",
+    "status": "事故误入",
+    "operator": "xin-shift",
+    "note": "事故行：旧并丝计划直写口未校验判级齐套，未判级却写入正式并丝栏。"
+  }
+}

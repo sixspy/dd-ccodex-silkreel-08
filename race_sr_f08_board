@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# silkreel-08 并发双请求脚本入口（任务卡指定名 race_sr_f08_board）。
+# 实际逻辑在同目录 race_sr_f08_board.py；本包装器负责挑选装有依赖的解释器。
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+PY="${SILKREEL_PYTHON:-}"
+if [ -z "${PY}" ] && [ -x "${DIR}/.venv/bin/python" ]; then
+  PY="${DIR}/.venv/bin/python"
+fi
+if [ -z "${PY}" ] && [ -x /home/node/.venvs/silkreel/bin/python ]; then
+  PY=/home/node/.venvs/silkreel/bin/python
+fi
+if [ -z "${PY}" ]; then
+  PY="$(command -v python3 || command -v python)"
+fi
+
+exec "${PY}" "${DIR}/race_sr_f08_board.py" "$@"

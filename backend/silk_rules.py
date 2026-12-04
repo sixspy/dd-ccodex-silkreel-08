@@ -160,4 +160,48 @@ def process_steps() -> list[dict[str, str]]:
         {"key": "cohesion", "label": "抱合切断", "hint": "须已封存曲线"},
         {"key": "skein", "label": "丝绞入库", "hint": "写库位与余长"},
         {"key": "ship", "label": "出库扣余", "hint": "须正式合格检"},
+        {"key": "board", "label": "黑板条干判级", "hint": "判级章未落禁入并丝"},
+        {"key": "ply", "label": "并丝计划", "hint": "影子待排·章落原子升正"},
     ]
+
+
+# silkreel-08：黑板条干检验班次与判级等级带。
+BOARD_SHIFTS: tuple[str, ...] = ("甲班", "乙班", "丙班", "辛班")
+BOARD_GRADES: tuple[str, ...] = ("优", "一", "二", "三", "等外")
+
+
+def board_grade_from_metrics(
+    evenness_cv: float, thin_places: int, thick_places: int, neps: int
+) -> str:
+    """黑板条干样的建议等级（仅供判级员参考；正式判级以落章为准）。
+
+    口径：条干 CV 越小、粗细节/棉结越少等级越高；任一项触底即等外。
+    """
+    score = 0
+    if evenness_cv <= 14.0:
+        score += 3
+    elif evenness_cv <= 16.5:
+        score += 2
+    elif evenness_cv <= 19.0:
+        score += 1
+    if thin_places <= 6:
+        score += 2
+    elif thin_places <= 12:
+        score += 1
+    if thick_places <= 4:
+        score += 2
+    elif thick_places <= 8:
+        score += 1
+    if neps <= 15:
+        score += 2
+    elif neps <= 25:
+        score += 1
+    if evenness_cv > 22.0 or thin_places >= 25 or thick_places >= 15 or neps >= 40:
+        return "等外"
+    if score >= 8:
+        return "优"
+    if score >= 6:
+        return "一"
+    if score >= 4:
+        return "二"
+    return "三"
